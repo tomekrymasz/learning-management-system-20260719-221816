@@ -1,0 +1,217 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  passwordHash  String
+  name          String
+  role          Role           @default(STUDENT)
+  image         String?
+  bio           String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  enrollments   Enrollment[]
+  courses       Course[]       @relation("InstructorCourses")
+  submissions   Submission[]
+  grades        Grade[]
+  posts         DiscussionPost[]
+  comments      Comment[]
+  payments      Payment[]
+  certificates  Certificate[]
+  notifications Notification[]
+  sentMessages  Message[]      @relation("SentMessages")
+  rcvdMessages  Message[]      @relation("ReceivedMessages")
+}
+
+model Course {
+  id          String       @id @default(uuid())
+  title       String
+  description String
+  coverImage  String?
+  price       Float        @default(0.0)
+  published   Boolean      @default(false)
+  instructorId String
+  instructor  User         @relation("InstructorCourses", fields: [instructorId], onDelete: Cascade)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  lessons     Lesson[]
+  quizzes     Quiz[]
+  enrollments Enrollment[]
+  assignments Assignment[]
+  discussions DiscussionPost[]
+  certificates Certificate[]
+}
+
+model Lesson {
+  id          String   @id @default(uuid())
+  title       String
+  content     String   @db.Text
+  videoUrl    String?
+  duration    Int      @default(0) // in minutes
+  order       Int
+  courseId    String
+  course      Course   @relation(fields: [courseId], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Enrollment {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], onDelete: Cascade)
+  courseId   String
+  course     Course   @relation(fields: [courseId], onDelete: Cascade)
+  progress   Float    @default(0.0) // percentage
+  completed  Boolean  @default(false)
+  enrolledAt DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, courseId])
+}
+
+model Quiz {
+  id         String     @id @default(uuid())
+  title      String
+  courseId   String
+  course     Course     @relation(fields: [courseId], onDelete: Cascade)
+  questions  Question[]
+  submissions Submission[]
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+}
+
+model Question {
+  id          String   @id @default(uuid())
+  quizId      String
+  quiz        Quiz     @relation(fields: [quizId], onDelete: Cascade)
+  text        String
+  type        String   // MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER
+  options     String[] // JSON-like representation of choices
+  correctAnswer String
+  points      Int      @default(10)
+}
+
+model Assignment {
+  id          String       @id @default(uuid())
+  title       String
+  description String       @db.Text
+  dueDate     DateTime
+  courseId    String
+  course      Course       @relation(fields: [courseId], onDelete: Cascade)
+  submissions Submission[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Submission {
+  id           String      @id @default(uuid())
+  userId       String
+  user         User        @relation(fields: [userId], onDelete: Cascade)
+  quizId       String?
+  quiz         Quiz?       @relation(fields: [quizId], onDelete: Cascade)
+  assignmentId String?
+  assignment   Assignment? @relation(fields: [assignmentId], onDelete: Cascade)
+  answers      Json?       // Student responses
+  fileUrl      String?     // Uploaded work url
+  submittedAt  DateTime    @default(now())
+  graded       Boolean     @default(false)
+  grade        Grade?
+}
+
+model Grade {
+  id           String     @id @default(uuid())
+  submissionId String     @unique
+  submission   Submission @relation(fields: [submissionId], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], onDelete: Cascade)
+  score        Float
+  feedback     String?
+  gradedById   String
+  gradedAt     DateTime   @default(now())
+}
+
+model DiscussionPost {
+  id        String    @id @default(uuid())
+  title     String
+  content   String    @db.Text
+  courseId  String
+  course    Course    @relation(fields: [courseId], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], onDelete: Cascade)
+  comments  Comment[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Comment {
+  id        String         @id @default(uuid())
+  content   String         @db.Text
+  postId    String
+  post      DiscussionPost @relation(fields: [postId], onDelete: Cascade)
+  userId    String
+  user      User           @relation(fields: [userId], onDelete: Cascade)
+  createdAt DateTime       @default(now())
+}
+
+model Certificate {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], onDelete: Cascade)
+  courseId    String
+  course      Course   @relation(fields: [courseId], onDelete: Cascade)
+  issuedAt    DateTime @default(now())
+  verifyCode  String   @unique @default(uuid())
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  userId        String
+  user          User          @relation(fields: [userId], onDelete: Cascade)
+  amount        Float
+  status        PaymentStatus @default(PENDING)
+  provider      String        // e.g., STRIPE, PAYPAL
+  transactionId String        @unique
+  createdAt     DateTime      @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], onDelete: Cascade)
+  title     String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model Message {
+  id         String   @id @default(uuid())
+  senderId   String
+  sender     User     @relation("SentMessages", fields: [senderId], onDelete: Cascade)
+  receiverId String
+  receiver   User     @relation("ReceivedMessages", fields: [receiverId], onDelete: Cascade)
+  content    String   @db.Text
+  createdAt  DateTime @default(now())
+}
